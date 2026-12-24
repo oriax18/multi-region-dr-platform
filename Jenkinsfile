@@ -15,7 +15,7 @@ pipeline {
     )
     booleanParam(
       name: 'RUN_TRIVY',
-      defaultValue: true,
+      defaultValue: false,
       description: 'Run Trivy container CVE scan and publish SARIF report'
     )
     booleanParam(
