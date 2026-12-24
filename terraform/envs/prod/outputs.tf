@@ -22,7 +22,12 @@ output "secondary_ecr_url" {
   value       = aws_ecr_repository.orders_secondary.repository_url
 }
 
-output "ci_deployer_role_arn" {
-  description = "IAM role ARN assumed by GitHub Actions via OIDC."
-  value       = aws_iam_role.ci_ecr_deployer.arn
+output "jenkins_ecr_policy_arn" {
+  description = "IAM policy ARN granting Jenkins dual-region ECR push and optional Cosign KMS sign permissions."
+  value       = aws_iam_policy.jenkins_ecr_push.arn
+}
+
+output "jenkins_ci_user_name" {
+  description = "IAM user name for Jenkins CI credentials when create_jenkins_iam_user is true."
+  value       = try(aws_iam_user.jenkins_ci[0].name, null)
 }

@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Multi-Region DR Control Plane</title>
+  <style>
+    :root { --bg:#0f172a; --card:#1e293b; --text:#e2e8f0; --muted:#94a3b8; --ok:#22c55e; --warn:#f59e0b; --err:#ef4444; --blue:#38bdf8; }
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    body { margin: 0; padding: 24px; background: var(--bg); color: var(--text); }
+    header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; border-bottom: 1px solid #334155; padding-bottom: 12px; }
+    .badge { padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; text-transform: uppercase; }
+    .ok { background: #14532d; color: #86efac; }
+    .warn { background: #78350f; color: #fde68a; }
+    .err { background: #7f1d1d; color: #fca5a5; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+    .card { background: var(--card); border: 1px solid #334155; border-radius: 10px; padding: 16px; }
+    .card h3 { margin: 0 0 10px; font-size: 14px; color: var(--blue); text-transform: uppercase; letter-spacing: 0.04em; }
+    .big { font-size: 22px; font-weight: 700; margin: 4px 0 8px; }
+    .muted { color: var(--muted); font-size: 13px; word-break: break-all; }
+    a.btn { display: inline-block; margin-top: 10px; margin-right: 8px; padding: 6px 12px; border-radius: 6px; background: #0284c7; color: #fff; text-decoration: none; font-size: 13px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h2 style="margin:0;">multi-region-dr-platform</h2>
+      <div class="muted" id="updated">Polling local services...</div>
+    </div>
+    <span class="badge warn" id="active-badge">Checking...</span>
+  </header>
+
+  <div class="grid">
+    <div class="card">
+      <h3>Active Traffic Region</h3>
+      <div class="big" id="region-val">—</div>
+      <div class="muted">Primary: us-east-1 | Standby: us-west-2 (AWS ECR + Route 53 failover)</div>
+    </div>
+
+    <div class="card">
+      <h3>Jenkins CI/CD</h3>
+      <div class="big" id="jenkins-val">—</div>
+      <div class="muted" id="jenkins-meta">Waiting for 127.0.0.1:8080...</div>
+      <a class="btn" id="jenkins-link" href="http://127.0.0.1:8080" target="_blank">Open Jenkins</a>
+    </div>
+
+    <div class="card">
+      <h3>AWS ECR: us-east-1</h3>
+      <div class="big" id="ecr-east-val">—</div>
+      <div class="muted" id="ecr-east-meta">—</div>
+    </div>
+
+    <div class="card">
+      <h3>AWS ECR: us-west-2</h3>
+      <div class="big" id="ecr-west-val">—</div>
+      <div class="muted" id="ecr-west-meta">—</div>
+    </div>
+
+    <div class="card">
+      <h3>Runtime: Kubernetes</h3>
+      <div class="big">PLANNED</div>
+      <div class="muted">Future phase; Lesson 4 targets ECS Fargate first.</div>
+    </div>
+
+    <div class="card">
+      <h3>Prometheus & Grafana</h3>
+      <div class="big" id="prom-val">—</div>
+      <div class="muted" id="prom-meta">—</div>
+      <a class="btn" id="prom-link" href="http://localhost:9090" target="_blank">Prometheus</a>
+      <a class="btn" id="graf-link" href="http://localhost:3000" target="_blank">Grafana</a>
+    </div>
+  </div>
+
+  <script>
+    function setBadge(el, text, cls) {
+      el.textContent = text;
+      el.className = "badge " + cls;
+    }
+
+    async function refresh() {
+      try {
+        const res = await fetch("/api/status?t=" + Date.now(), { cache: "no-store" });
+        const d = await res.json();
+
+        document.getElementById("region-val").textContent = d.active_region;
+        const badge = document.getElementById("active-badge");
+        if (d.active_region === "us-east-1") setBadge(badge, "PRIMARY: us-east-1", "ok");
+        else if (d.active_region === "us-west-2") setBadge(badge, "FAILOVER: us-west-2", "warn");
+        else setBadge(badge, "OFFLINE", "err");
+
+        const j = d.jenkins;
+        document.getElementById("jenkins-link").href = j.url;
+        if (j.online) {
+          document.getElementById("jenkins-val").textContent = `#${j.number} ${j.result}`;
+          document.getElementById("jenkins-meta").textContent = j.building ? "Live build in progress" : `Duration: ${(j.duration_ms/1000).toFixed(1)}s`;
+        } else {
+          document.getElementById("jenkins-val").textContent = "UNREACHABLE";
+          document.getElementById("jenkins-meta").textContent = j.error || "Check Jenkins job name / token";
+        }
+
+        for (const [key, id] of [["us-east-1", "east"], ["us-west-2", "west"]]) {
+          const r = d.ecr[key];
+          document.getElementById(`ecr-${id}-val`).textContent = r.ok ? "ONLINE" : "DOWN";
+          document.getElementById(`ecr-${id}-meta`).textContent = r.ok ? `${r.uri} (${r.mutability}, scan=${r.scan_on_push})` : r.error;
+        }
+
+        const p = d.prometheus;
+        document.getElementById("prom-link").href = p.url;
+        document.getElementById("graf-link").href = d.grafana_url;
+        document.getElementById("prom-val").textContent = p.online ? `${p.targets_up}/${p.targets_total} UP` : "OFFLINE";
+        document.getElementById("prom-meta").textContent = p.online ? "Prometheus API reachable" : p.error;
+
+        document.getElementById("updated").textContent = "Last updated: " + new Date().toLocaleTimeString();
+      } catch (e) {
+        document.getElementById("updated").textContent = "Aggregator unreachable: " + e.message;
+      }
+    }
+
+    refresh();
+    setInterval(refresh, 5000);
+  </script>
+</body>
+</html>
